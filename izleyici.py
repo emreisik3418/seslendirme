@@ -109,10 +109,12 @@ def _tasi(kaynak: Path, klasor: Path) -> Path:
 
 
 def _yeni_pdfler(klasor: Path) -> list[Path]:
+    """Klasordeki PDF'ler: once dogrudan Qlik'e gidecekler (saniyeler surer, videoyu beklemesin),
+    sonra videoya cevrilecekler; her grup gelis sirasina gore."""
     return sorted(
         (p for p in klasor.iterdir()
          if p.is_file() and p.suffix.lower() == ".pdf" and not p.name.startswith(("~$", "."))),
-        key=lambda p: p.stat().st_mtime,
+        key=lambda p: (not dogrudan_qlik_mi(p), p.stat().st_mtime),
     )
 
 
