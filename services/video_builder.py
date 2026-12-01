@@ -523,7 +523,7 @@ def _foto_kontrol():
     """Fotograf karakteri hazirlanabiliyor mu (yuz noktalari bulundu mu)? Degilse anlasilir hata."""
     from services import foto_karakter
     try:
-        foto_karakter.kare_ekran(foto_karakter.Durum(0, False, 0, 0))
+        foto_karakter.kare_ekran(foto_karakter.Durum(0, 0, 0, 0))
     except foto_karakter.FotoHatasi as e:
         raise VideoHatasi(f"Fotoğraf karakteri: {e}") from e
 

@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFilter
 import config
 
 FPS = 25
-SEVIYE = 6           # agiz acikligi kademesi (0 kapali ... 5 en acik); kademe arttikca gecis yumusar
+SEVIYE = 10          # agiz acikligi kademesi (0 kapali ... 5 en acik); kademe arttikca gecis yumusar
 CAP = 360            # oran 1.0'da cerceve capi (piksel)
 HALKA = 7            # beyaz halka kalinligi
 GOLGE = 18           # golge payi
@@ -45,9 +45,11 @@ class Noktalar:
 @dataclass
 class Durum:
     agiz: int            # 0 kapali ... SEVIYE-1 en acik
-    goz_kapali: bool
+    goz: int             # 0 acik, 1 yari kapali, 2 kapali (True = kapali)
     aci: float           # bas egimi (derece)
     dy: float            # dikey salinim (piksel, cikti olceginde)
+    kas: int = 0         # 1: kaslar hafif kalkik (vurgu)
+    dx: float = 0.0      # yatay salinim (piksel)
 
 
 # ------------------------------------------------------------ yardimcilar
@@ -128,18 +130,27 @@ def _elle_noktalar() -> tuple | None:
 
 
 def _dudak_egrisi(Y: np.ndarray, mx: float, my: float, gen: float, yuk: float):
-    """Dudak ayrim cizgisi: her sutunda dudak bolgesindeki en koyu satir; ikinci derece egriye oturtulur."""
+    """Dudak ayrim cizgisi: her sutunda dudak bolgesindeki en koyu satir. Egri SIMETRIK alinir
+    (y = a*dx^2 + c, egim yok): isik yuzun bir yanindan geldiginde cizgi egilip agiz yamuk acilmasin."""
     xs, ys = [], []
     y0, y1 = int(my - yuk * 0.45), int(my + yuk * 0.45) + 1
-    for x in range(int(mx - gen * 0.4), int(mx + gen * 0.4) + 1):
+    for x in range(int(mx - gen * 0.38), int(mx + gen * 0.38) + 1):
         if 0 <= x < Y.shape[1] and y0 >= 0 and y1 <= Y.shape[0] and y1 > y0:
             xs.append(x - mx)
             ys.append(y0 + int(np.argmin(Y[y0:y1, x])))
     if len(xs) < 5:
         return (0.0, 0.0, my)
-    a, b, c = np.polyfit(xs, ys, 2)
-    a = float(np.clip(a, -0.02, 0.02))       # asiri egriligi engelle
-    return (a, float(b), float(c))
+    xs, ys = np.array(xs, np.float32), np.array(ys, np.float32)
+    orta = np.abs(xs) < gen * 0.15
+    c = float(np.median(ys[orta])) if orta.any() else float(np.median(ys))
+    # kenarlara dogru kalkma / inme: sol ve sag yarinin ortalamasi (simetrik)
+    dis = np.abs(xs) > gen * 0.2
+    if dis.any():
+        a = float(np.median((ys[dis] - c) / np.maximum(xs[dis] ** 2, 1.0)))
+    else:
+        a = 0.0
+    a = float(np.clip(a, -0.008, 0.008))     # hafif gulumseme / dusuk koseler; asirisi engellenir
+    return (a, 0.0, c)
 
 
 def noktalari_bul(img: Image.Image) -> Noktalar:
@@ -287,11 +298,14 @@ def _hazirla(yol: str, cap_px: int):
     gen_s = n.agiz_gen * olcek
     taban = np.asarray(kirp).astype(np.float32)
     haller = {}
-    for ag in range(SEVIYE):
-        agizli = _agiz_ac(taban, m, gen_s, egri, ag)
-        for kapali in (False, True):
-            arr = _goz_kapat(agizli, gozler, ipd_s) if kapali else agizli
-            haller[(ag, kapali)] = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    for kas in (0, 1):
+        kasli = _kas_kaldir(taban, gozler, ipd_s) if kas else taban
+        for ag in range(SEVIYE):
+            agizli = _agiz_ac(kasli, m, gen_s, egri, ag)
+            kapali = _goz_kapat(agizli, gozler, ipd_s)
+            yari = agizli * 0.45 + kapali * 0.55          # kirpmanin ara karesi
+            for goz, arr in ((0, agizli), (1, yari), (2, kapali)):
+                haller[(ag, goz, kas)] = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
     return haller, S
 
 
@@ -356,20 +370,39 @@ def _agiz_ac(arr: np.ndarray, merkez, gen: float, egri, seviye: int) -> np.ndarr
     if oran_ > 0.6:
         dil = _yumusak((derinlik - 0.62) / 0.3) * _yumusak((profil - 0.35) / 0.4)
         renk = renk * (1 - dil[..., None] * 0.55) + np.array([150, 70, 76], np.float32) * dil[..., None] * 0.55
-    # ust disler: ust dudagin hemen altinda, mercek bicimini izleyen yumusak kenarli serit
+    # ust disler: yalnizca agiz yeterince acikken, ust dudagin golgesinde, kenarlara dogru solarak
     bosluk = np.maximum(ic_alt - ic_ust, 1e-3)
-    dis_boy = 0.42 - 0.12 * oran_
-    dis = (1 - _yumusak((derinlik - dis_boy) / 0.14)) * _yumusak((profil - 0.42) / 0.3)
-    dis = dis * _yumusak((yy - ic_ust) / np.maximum(bosluk * 0.08, 0.6))
-    golgeli = np.array([228, 222, 214], np.float32) * (0.78 + 0.22 * profil)[..., None]
-    golgeli = golgeli * (1 - 0.25 * derinlik[..., None] / max(dis_boy, 1e-3))
-    renk = renk * (1 - dis[..., None] * 0.85) + golgeli * dis[..., None] * 0.85
+    dis_boy = 0.30
+    dis_gucu = _yumusak((oran_ - 0.3) / 0.5) * 0.55
+    dis = (1 - _yumusak((derinlik - dis_boy) / 0.2)) * _yumusak((profil - 0.55) / 0.4)
+    dis = dis * _yumusak((yy - ic_ust) / np.maximum(bosluk * 0.10, 0.8)) * dis_gucu
+    golgeli = np.array([214, 204, 196], np.float32) * (0.68 + 0.32 * profil)[..., None]
+    golgeli = golgeli * (0.82 + 0.18 * (derinlik[..., None] / dis_boy).clip(0, 1))   # ust dudak golgesi
+    renk = renk * (1 - dis[..., None]) + golgeli * dis[..., None]
     # yumusak kenar
     kenar = np.minimum(_yumusak((yy - ic_ust) / 1.2), _yumusak((ic_alt - yy) / 1.6))
     kenar = kenar * _yumusak((profil - 0.02) / 0.15)
     kenar = np.where(ic, kenar, 0)[..., None]
     sonuc[..., :3] = sonuc[..., :3] * (1 - kenar) + renk * kenar
     sonuc[..., 3] = np.maximum(sonuc[..., 3], kenar[..., 0] * 255)
+    return sonuc
+
+
+def _kas_kaldir(arr: np.ndarray, gozler, ipd: float, miktar: float = 0.045) -> np.ndarray:
+    """Kaslari (ve ust goz kapagini) birkac piksel yukari kaldirir: vurgu / ilgi ifadesi."""
+    sonuc = arr.copy()
+    h, w = arr.shape[:2]
+    d = ipd * miktar
+    for ex, ey in gozler:
+        x0, x1 = max(int(ex - ipd * 0.5), 0), min(int(ex + ipd * 0.5) + 1, w)
+        y0, y1 = max(int(ey - ipd * 0.85), 0), min(int(ey - ipd * 0.05) + 1, h)
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        tepe = ey - ipd * 0.32                       # kas cizgisi
+        dikey = np.where(yy < tepe, _yumusak((yy - (ey - ipd * 0.85)) / (tepe - (ey - ipd * 0.85))),
+                         1 - _yumusak((yy - tepe) / (ipd * 0.25)))
+        yatay = 1 - _yumusak((np.abs(xx - ex) - ipd * 0.22) / (ipd * 0.26))
+        kayma = d * dikey * yatay
+        sonuc[y0:y1, x0:x1] = _ornekle(arr, xx, yy + kayma)
     return sonuc
 
 
@@ -447,11 +480,12 @@ def kare_ekran(d: Durum) -> Image.Image:
         raise FotoHatasi("KARAKTER_FOTO bulunamadı.")
     c = cap()
     haller, S = _hazirla(str(yol), c)
-    kisi = haller[(d.agiz, d.goz_kapali)]
-    # bas hareketi: boyun hizasi etrafinda hafif donme ve salinim
-    if abs(d.aci) > 0.05 or abs(d.dy) > 0.05:
+    goz = 2 if d.goz is True else int(d.goz)
+    kisi = haller[(max(0, min(SEVIYE - 1, d.agiz)), goz, 1 if d.kas else 0)]
+    # bas hareketi: boyun hizasi etrafinda hafif donme, yatay / dikey salinim
+    if abs(d.aci) > 0.05 or abs(d.dy) > 0.05 or abs(d.dx) > 0.05:
         kisi = kisi.rotate(d.aci, resample=Image.BICUBIC, center=(S / 2, S * 0.78),
-                           translate=(0, d.dy))
+                           translate=(d.dx, d.dy))
     o = (S - c) // 2
     kisi = kisi.crop((o, o, o + c, o + c))
     maske, golge, halka, arka = _cerceve(c, _zemin_rengi())
@@ -466,34 +500,61 @@ def kare_ekran(d: Durum) -> Image.Image:
 
 def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float],
               cumle_baslari: list[float]):
-    """Her kare icin Durum. Agiz acikligi ses siddetinden surekli hesaplanir, yumusatilir ve SEVIYE
-    kademeye bolunur (kapali/yarim/acik arasinda sicrama olmaz). Goz kirpma halleri'nden ('kirpik')."""
-    enerji, acik = 0.0, 0.0
+    """Her kare icin Durum.
+    - Agiz: ses siddetinden surekli aciklik, yumusatilir, SEVIYE kademeye bolunur.
+    - Goz: 'kirpik' kareleri yari -> kapali -> yari kapanir (ani kirpma yok).
+    - Kas: cumle baslarinda ve vurgulu hecelerde kisa sureli hafif kaldirma.
+    - Bas: yavas egilme / yana salinim, cumle basinda kucuk onaylama, vurguda hafif bas hareketi."""
+    import random
+
+    rnd = random.Random(7)
+    n = len(halleri)
+    kirpik = [ad == "kirpik" for ad in halleri]
+    enerji, acik, onceki_s = 0.0, 0.0, 0.0
+    kas_bitis = -1.0
     cumleler = sorted(cumle_baslari)
-    for i, ad in enumerate(halleri):
+    # yavas salinimlar icin rastgele ama tekrarlanabilir fazlar
+    f1, f2, f3 = (rnd.uniform(0, 6.28) for _ in range(3))
+    for i in range(n):
         t = i / FPS
         s = siddet[i] if i < len(siddet) else 0.0
         enerji = enerji * 0.9 + s * 0.1
-        hedef = 0.0 if s < 0.08 else min(1.0, (s - 0.08) / 0.75)
-        acik += (hedef - acik) * (0.65 if hedef > acik else 0.45)     # hizli acilir, biraz yavas kapanir
+        hedef = 0.0 if s < 0.08 else min(1.0, (s - 0.08) / 0.72)
+        acik += (hedef - acik) * (0.6 if hedef > acik else 0.42)     # hizli acilir, biraz yavas kapanir
         kademe = int(round(acik * (SEVIYE - 1)))
-        # cumle basinda kucuk bir bas onaylama
+
+        # goz kirpma: kirpik dizisinin ilk ve son karesi yari kapali
+        goz = 0
+        if kirpik[i]:
+            once = i > 0 and kirpik[i - 1]
+            sonra = i + 1 < n and kirpik[i + 1]
+            goz = 2 if (once and sonra) else 1
+
+        # cumle basi ve vurgu
         vurgu = 0.0
         for cb in cumleler:
             if 0 <= t - cb < 0.8:
                 vurgu = math.sin(math.pi * (t - cb) / 0.8)
+                if t - cb < 0.05:
+                    kas_bitis = t + 0.7
                 break
             if cb > t:
                 break
-        aci = 0.9 * math.sin(2 * math.pi * t / 5.3) + 0.7 * enerji * math.sin(2 * math.pi * 0.9 * t)
-        dy = 1.0 * math.sin(2 * math.pi * t / 3.4) + 2.0 * vurgu * oran()
-        yield Durum(agiz=kademe, goz_kapali=ad == "kirpik", aci=round(aci, 2), dy=round(dy, 1))
+        if s - onceki_s > 0.35 and s > 0.6 and t > kas_bitis + 1.5 and rnd.random() < 0.25:
+            kas_bitis = t + 0.45                                       # vurgulu hecede kisa kas kaldirma
+        onceki_s = s
+        kas = 1 if t < kas_bitis else 0
+
+        aci = (0.9 * math.sin(2 * math.pi * t / 5.3 + f1) + 0.6 * enerji * math.sin(2 * math.pi * 0.8 * t + f2))
+        dx = 1.4 * math.sin(2 * math.pi * t / 7.1 + f3) * oran()
+        dy = (0.9 * math.sin(2 * math.pi * t / 3.4) + 2.0 * vurgu + 0.8 * enerji) * oran()
+        yield Durum(agiz=kademe, goz=goz, aci=round(aci, 2), dy=round(dy, 1), kas=kas, dx=round(dx, 1))
 
 
 def onizleme() -> Image.Image:
     """Arayuz icin: kapali, yarim, acik agiz ve goz kirpma halleri yan yana."""
     kareler = [kare_ekran(Durum(a, g, 0, 0))
-               for a, g in ((0, False), (SEVIYE // 2, False), (SEVIYE - 1, False), (0, True))]
+               for a, g in ((0, 0), (SEVIYE // 2, 0), (SEVIYE - 1, 0), (0, 2))]
     w, h = kareler[0].size
     tuval = Image.new("RGBA", (w * 4, h), (255, 255, 255, 0))
     for i, k in enumerate(kareler):
