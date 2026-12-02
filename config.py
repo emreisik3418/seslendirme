@@ -189,6 +189,12 @@ try:
     KARAKTER_AGIZ_GECIS_MS = float(os.getenv("KARAKTER_AGIZ_GECIS_MS", "120"))
 except ValueError:
     KARAKTER_AGIZ_MIN_MS, KARAKTER_AGIZ_GECIS_MS = 200.0, 120.0
+# Konusmanin genelinde yarim acik agiz; ses siddeti (0-1) bu esigi asinca acik / genis hal.
+# 1 = hep yarim acik, 0.85 = yalnizca vurgulu hecelerde acik, 0.5 = daha sik acik
+try:
+    KARAKTER_AGIZ_ACIK_ESIK = float(os.getenv("KARAKTER_AGIZ_ACIK_ESIK", "0.85"))
+except ValueError:
+    KARAKTER_AGIZ_ACIK_ESIK = 0.85
 # Varsayilan karakter: sunucu (kadin), maya (maskot), foto (KARAKTER_FOTO), kareler (KARAKTER_KARELER)
 # veya ozel (KARAKTER_KLASORU)
 VIDEO_KARAKTER_TIPI = (os.getenv("VIDEO_KARAKTER_TIPI")

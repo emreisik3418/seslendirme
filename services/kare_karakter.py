@@ -320,8 +320,8 @@ def kare_ekran(d: Durum) -> Image.Image:
 
 def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float],
               cumle_baslari: list[float]):
-    """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz, gercek kareler arasindan
-    ses siddetine gore secilir; her hal en az KARAKTER_AGIZ_MIN_MS ekranda kalir ve haller arasinda
+    """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz konusmanin genelinde
+    yarim acik; ses zarfi KARAKTER_AGIZ_ACIK_ESIK'i asan vurgulu hecelerde acik / genis hal kullanilir; her hal en az KARAKTER_AGIZ_MIN_MS ekranda kalir ve haller arasinda
     birkac karelik yumusak gecis yapilir (agiz telas etmez)."""
     import random
 
@@ -333,13 +333,16 @@ def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float
     en_az = max(2, round(config.KARAKTER_AGIZ_MIN_MS * FPS / 1000))   # bir hal en az bu kadar kare
     gecis = max(1, round(config.KARAKTER_AGIZ_GECIS_MS * FPS / 1000))  # gecis suresi (kare)
 
+    esik = config.KARAKTER_AGIZ_ACIK_ESIK
+    acik_haller = list(range(2, len(oranlar)))              # yarimdan daha acik haller (acik, genis...)
+
     def hal_sec(hedef: float, degisken: int) -> int:
+        """Konusmanin genelinde yarim acik (1. hal); yalnizca vurgulu / guclu hecelerde daha acik haller."""
         if hedef < 0.14:
             return 0
-        sira = sorted(range(1, len(oranlar)), key=lambda i: abs(oranlar[i] - hedef))
-        if len(sira) > 1 and abs(oranlar[sira[1]] - hedef) < 0.22:
-            return sira[degisken % 2]                       # yakin iki hal: hecede donusumlu
-        return sira[0]
+        if hedef < esik or not acik_haller:
+            return 1 if len(oranlar) > 1 else 0
+        return acik_haller[degisken % len(acik_haller)]     # acik ve genis donusumlu
 
     zarf, simdiki, onceki, tutma, gecen = 0.0, 0, 0, 99, 99
     degisken = 0
