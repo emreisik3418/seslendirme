@@ -183,18 +183,24 @@ KARAKTER_KARELER = _yol("KARAKTER_KARELER")
 if KARAKTER_KARELER and not KARAKTER_KARELER.is_dir():
     UYARILAR.append(f"KARAKTER_KARELER klasörü bulunamadı: {KARAKTER_KARELER}")
     KARAKTER_KARELER = None
-# Kare karakterinde agiz hizi: bir agiz hali en az bu kadar ekranda kalir; haller arasi gecis suresi (ms)
-try:
-    KARAKTER_AGIZ_MIN_MS = float(os.getenv("KARAKTER_AGIZ_MIN_MS", "200"))
-    KARAKTER_AGIZ_GECIS_MS = float(os.getenv("KARAKTER_AGIZ_GECIS_MS", "120"))
-except ValueError:
-    KARAKTER_AGIZ_MIN_MS, KARAKTER_AGIZ_GECIS_MS = 200.0, 120.0
-# Konusmanin genelinde yarim acik agiz; ses siddeti (0-1) bu esigi asinca acik / genis hal.
-# 1 = hep yarim acik, 0.85 = yalnizca vurgulu hecelerde acik, 0.5 = daha sik acik
-try:
-    KARAKTER_AGIZ_ACIK_ESIK = float(os.getenv("KARAKTER_AGIZ_ACIK_ESIK", "0.85"))
-except ValueError:
-    KARAKTER_AGIZ_ACIK_ESIK = 0.85
+# Kare karakterinde agiz: hece ritmiyle acilip kapanir.
+#   HECE_MS : iki agiz acilisi arasi en kisa sure (buyurse agiz daha seyrek / sakin acilir)
+#   ACIK_MS : her hecede agzin acik kalma suresi
+#   GECIS_MS: iki agiz hali arasindaki yumusak gecis
+#   ACIK_ESIK: vurgu esigi (0-1); asan hecelerde acik / genis hal, digerlerinde yarim. 1 = hep yarim
+def _sayi(ad: str, varsayilan: float) -> float:
+    try:
+        return float(os.getenv(ad) or varsayilan)
+    except ValueError:
+        UYARILAR.append(f"{ad} sayı olmalı; varsayılan ({varsayilan}) kullanıldı.")
+        return varsayilan
+
+
+KARAKTER_AGIZ_HECE_MS = _sayi("KARAKTER_AGIZ_HECE_MS", 230)
+KARAKTER_AGIZ_ACIK_MS = _sayi("KARAKTER_AGIZ_ACIK_MS", 170)
+KARAKTER_AGIZ_GECIS_MS = _sayi("KARAKTER_AGIZ_GECIS_MS", 110)
+KARAKTER_AGIZ_ACIK_ESIK = _sayi("KARAKTER_AGIZ_ACIK_ESIK", 0.85)
+KARAKTER_AGIZ_MIN_MS = _sayi("KARAKTER_AGIZ_MIN_MS", 0)      # eski ayar (artik kullanilmiyor)
 # Varsayilan karakter: sunucu (kadin), maya (maskot), foto (KARAKTER_FOTO), kareler (KARAKTER_KARELER)
 # veya ozel (KARAKTER_KLASORU)
 VIDEO_KARAKTER_TIPI = (os.getenv("VIDEO_KARAKTER_TIPI")

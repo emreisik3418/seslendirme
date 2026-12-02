@@ -318,49 +318,91 @@ def kare_ekran(d: Durum) -> Image.Image:
     return tuval
 
 
-def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float],
-              cumle_baslari: list[float]):
-    """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz konusmanin genelinde
-    yarim acik; ses zarfi KARAKTER_AGIZ_ACIK_ESIK'i asan vurgulu hecelerde acik / genis hal kullanilir; her hal en az KARAKTER_AGIZ_MIN_MS ekranda kalir ve haller arasinda
-    birkac karelik yumusak gecis yapilir (agiz telas etmez)."""
+def agiz_plani(siddet: list[float], n_hal: int, hece_ms: float | None = None, acik_ms: float | None = None,
+               esik: float | None = None, tohum: int = 11) -> list[int]:
+    """Hece ritmine gore her kare icin agiz hali (0 kapali, 1 yarim, 2.. acik / genis).
+    - Ses zarfindaki tepeler hece sayilir (en az hece_ms arayla); her tepede agiz acilir, aralarda kapanir.
+    - Tepe, cevresindeki konusmanin en yuksek seviyesine gore esik'i asiyorsa (vurgu) acik / genis hal.
+    - Konusma suruyor ama tepe yoksa (uzun sesli, alcak ses) agiz yarim acik kalir: ses varken agiz durmaz."""
     import random
 
+    hece_ms = config.KARAKTER_AGIZ_HECE_MS if hece_ms is None else hece_ms
+    acik_ms = config.KARAKTER_AGIZ_ACIK_MS if acik_ms is None else acik_ms
+    esik = config.KARAKTER_AGIZ_ACIK_ESIK if esik is None else esik
+    n = len(siddet)
+    if n == 0:
+        return []
+    a = np.asarray(siddet, np.float32)
+    zarf = np.convolve(a, np.ones(3) / 3, mode="same")                   # 120 ms yumusatma
+    konusma = zarf > 0.05
+    # cevredeki konusmanin seviyesi (~1.5 sn): alcak sesli bolumler de kendi icinde degerlendirilir
+    yari = int(FPS * 0.75)
+    yerel = np.array([zarf[max(0, i - yari):i + yari + 1].max() for i in range(n)])
+    goreli = zarf / np.maximum(yerel, 0.05)
+
+    ara = max(2, round(hece_ms * FPS / 1000))
+    tepeler = []
+    for i in range(1, n - 1):
+        if not konusma[i] or goreli[i] < 0.3:
+            continue
+        if zarf[i] >= zarf[i - 1] and zarf[i] >= zarf[i + 1]:
+            vadi = zarf[max(0, i - ara):i].min() if i > 0 else 0
+            if zarf[i] - vadi < 0.04 * max(yerel[i], 0.1) and tepeler:
+                continue                                                  # belirsiz kucuk dalga
+            if tepeler and i - tepeler[-1] < ara:
+                if zarf[i] > zarf[tepeler[-1]]:
+                    tepeler[-1] = i                                       # yakindaki daha guclu tepe
+                continue
+            tepeler.append(i)
+
+    plan = [0] * n
+    acik_kare = max(1, round(acik_ms * FPS / 1000))
+    acik_haller = list(range(2, n_hal))
+    rnd = random.Random(tohum)
+    for k, t in enumerate(tepeler):
+        # vurgu: cevresindeki (~1.2 sn) en guclu hece ve esigi asiyor
+        komsu = [u for u in tepeler if abs(u - t) <= round(0.6 * FPS)]
+        vurgu = (goreli[t] >= esik and zarf[t] >= 0.55 and acik_haller
+                 and zarf[t] >= max(zarf[u] for u in komsu))
+        hal = acik_haller[rnd.randrange(len(acik_haller))] if vurgu else (1 if n_hal > 1 else 0)
+        son = t + acik_kare - 1
+        if k + 1 < len(tepeler):
+            son = min(son, tepeler[k + 1] - 3)        # sonraki heceden once en az 1 kare kapan
+        for j in range(max(0, t - 1), min(n, max(son, t) + 1)):
+            plan[j] = max(plan[j], hal)
+    # konusma suruyor ama tepe bulunamadi (uzun sesli, alcak ses): agiz sabit durmasin,
+    # hece hizinda yarim acilip kapansin
+    if n_hal > 1:
+        bekleme = round(0.2 * FPS)
+        son_hareket, faz = -99, 0
+        for i in range(n):
+            if plan[i] > 0 or not konusma[i]:
+                if plan[i] > 0:
+                    son_hareket = i
+                faz = 0
+                continue
+            if i - son_hareket > bekleme:
+                plan[i] = 1 if faz % (acik_kare + 2) < acik_kare else 0
+                faz += 1
+    return plan
+
+
+def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float],
+              cumle_baslari: list[float], hece_ms: float | None = None, acik_ms: float | None = None,
+              gecis_ms: float | None = None, esik: float | None = None):
+    """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz hece ritmiyle acilip kapanir
+    (agiz_plani); haller arasinda kisa yumusak gecis yapilir."""
     _, _, b = _hazirla(cap())
-    acikliklar = b["aciklik"]
-    en_acik = max(acikliklar[-1], 1e-3)
-    oranlar = [a / en_acik for a in acikliklar]          # 0 (taban) ... 1 (en acik)
-    rnd = random.Random(11)
-    en_az = max(2, round(config.KARAKTER_AGIZ_MIN_MS * FPS / 1000))   # bir hal en az bu kadar kare
-    gecis = max(1, round(config.KARAKTER_AGIZ_GECIS_MS * FPS / 1000))  # gecis suresi (kare)
-
-    esik = config.KARAKTER_AGIZ_ACIK_ESIK
-    acik_haller = list(range(2, len(oranlar)))              # yarimdan daha acik haller (acik, genis...)
-
-    def hal_sec(hedef: float, degisken: int) -> int:
-        """Konusmanin genelinde yarim acik (1. hal); yalnizca vurgulu / guclu hecelerde daha acik haller."""
-        if hedef < 0.14:
-            return 0
-        if hedef < esik or not acik_haller:
-            return 1 if len(oranlar) > 1 else 0
-        return acik_haller[degisken % len(acik_haller)]     # acik ve genis donusumlu
-
-    zarf, simdiki, onceki, tutma, gecen = 0.0, 0, 0, 99, 99
-    degisken = 0
+    plan = agiz_plani(siddet, len(b["aciklik"]), hece_ms, acik_ms, esik)
+    gecis_ms = config.KARAKTER_AGIZ_GECIS_MS if gecis_ms is None else gecis_ms
+    gecis = max(1, round(gecis_ms * FPS / 1000))
+    simdiki, onceki, gecen = 0, 0, 99
     for i, d in enumerate(fk.animasyon(halleri, siddet, sahne_baslari, cumle_baslari)):
-        s = siddet[i] if i < len(siddet) else 0.0
-        hedef_s = 0.0 if s < 0.08 else min(1.0, (s - 0.08) / 0.72)
-        zarf += (hedef_s - zarf) * (0.4 if hedef_s > zarf else 0.25)   # yavas acilip yavas kapanir
-        if simdiki == 0 and zarf >= 0.14:
-            degisken = rnd.randint(0, 1)                    # yeni hece
-        aday = hal_sec(zarf, degisken)
-        tutma += 1
+        hedef = plan[i] if i < len(plan) else 0
         gecen += 1
-        sessizlik = aday == 0 and zarf < 0.08
-        if aday != simdiki and (tutma >= en_az or (sessizlik and tutma >= 2)):
-            onceki, simdiki, tutma, gecen = simdiki, aday, 0, 0
-        karisim = 0.0
-        if gecen < gecis:
-            karisim = 1 - (gecen + 1) / (gecis + 1)         # onceki halin agirligi azalir
+        if hedef != simdiki:
+            onceki, simdiki, gecen = simdiki, hedef, 0
+        karisim = 1 - (gecen + 1) / (gecis + 1) if gecen < gecis else 0.0
         yield Durum(agiz=simdiki, goz=d.goz, aci=d.aci, dy=d.dy, kas=0, dx=d.dx,
                     agiz2=onceki if karisim > 0 else -1, karisim=round(karisim, 2))
 
