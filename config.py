@@ -183,6 +183,12 @@ KARAKTER_KARELER = _yol("KARAKTER_KARELER")
 if KARAKTER_KARELER and not KARAKTER_KARELER.is_dir():
     UYARILAR.append(f"KARAKTER_KARELER klasörü bulunamadı: {KARAKTER_KARELER}")
     KARAKTER_KARELER = None
+# Kare karakterinde agiz hizi: bir agiz hali en az bu kadar ekranda kalir; haller arasi gecis suresi (ms)
+try:
+    KARAKTER_AGIZ_MIN_MS = float(os.getenv("KARAKTER_AGIZ_MIN_MS", "200"))
+    KARAKTER_AGIZ_GECIS_MS = float(os.getenv("KARAKTER_AGIZ_GECIS_MS", "120"))
+except ValueError:
+    KARAKTER_AGIZ_MIN_MS, KARAKTER_AGIZ_GECIS_MS = 200.0, 120.0
 # Varsayilan karakter: sunucu (kadin), maya (maskot), foto (KARAKTER_FOTO), kareler (KARAKTER_KARELER)
 # veya ozel (KARAKTER_KLASORU)
 VIDEO_KARAKTER_TIPI = (os.getenv("VIDEO_KARAKTER_TIPI")

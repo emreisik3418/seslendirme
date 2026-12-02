@@ -50,6 +50,8 @@ class Durum:
     dy: float            # dikey salinim (piksel, cikti olceginde)
     kas: int = 0         # 1: kaslar hafif kalkik (vurgu)
     dx: float = 0.0      # yatay salinim (piksel)
+    agiz2: int = -1      # gecis: onceki agiz hali (kare karakteri; -1 yok)
+    karisim: float = 0.0 # onceki agiz halinin agirligi (0-1)
 
 
 # ------------------------------------------------------------ yardimcilar

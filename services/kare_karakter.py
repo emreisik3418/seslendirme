@@ -231,7 +231,7 @@ def _set(imza: tuple, cap_px: int):
             kapali = agizli * (1 - m_goz) + kapali_goz[0].rgb * m_goz
         else:
             kapali = None
-        for kas in (0, 1):
+        for kas in (0,):                  # kaslar oynamaz (gercek karelerde yapay duruyordu)
             acik_im = np.asarray(kirp(agizli)).astype(np.float32)
             if kas:
                 acik_im = fk._kas_kaldir(acik_im, gozler_k, ipd * olcek)
@@ -300,7 +300,10 @@ def kare_ekran(d: Durum) -> Image.Image:
     haller, S, _ = _hazirla(c)
     adet = max(a for a, _, _ in haller) + 1
     goz = 2 if d.goz is True else int(d.goz)
-    kisi = haller[(max(0, min(adet - 1, d.agiz)), goz, 1 if d.kas else 0)]
+    kisi = haller[(max(0, min(adet - 1, d.agiz)), goz, 0)]
+    if 0 <= d.agiz2 < adet and d.agiz2 != d.agiz and d.karisim > 0.01:
+        # iki agiz hali arasinda yumusak gecis
+        kisi = Image.blend(kisi, haller[(d.agiz2, goz, 0)], min(1.0, d.karisim))
     if abs(d.aci) > 0.05 or abs(d.dy) > 0.05 or abs(d.dx) > 0.05:
         kisi = kisi.rotate(d.aci, resample=Image.BICUBIC, center=(S / 2, S * 0.78), translate=(d.dx, d.dy))
     o = (S - c) // 2
@@ -317,8 +320,9 @@ def kare_ekran(d: Durum) -> Image.Image:
 
 def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float],
               cumle_baslari: list[float]):
-    """Fotograf karakterinin hareketleri; agiz, gercek kareler arasindan ses siddetine gore secilir.
-    Acikligi birbirine yakin kareler (or. acik ve gulumseyerek acik) hecelerde donusumlu kullanilir."""
+    """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz, gercek kareler arasindan
+    ses siddetine gore secilir; her hal en az KARAKTER_AGIZ_MIN_MS ekranda kalir ve haller arasinda
+    birkac karelik yumusak gecis yapilir (agiz telas etmez)."""
     import random
 
     _, _, b = _hazirla(cap())
@@ -326,23 +330,36 @@ def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float
     en_acik = max(acikliklar[-1], 1e-3)
     oranlar = [a / en_acik for a in acikliklar]          # 0 (taban) ... 1 (en acik)
     rnd = random.Random(11)
-    temel = fk.SEVIYE
-    hece_degisken = 0
-    onceki = 0
-    for d in fk.animasyon(halleri, siddet, sahne_baslari, cumle_baslari):
-        hedef = d.agiz / (temel - 1)                        # 0..1 surekli aciklik
-        if hedef < 0.12:
-            secim = 0
-        else:
-            # hedefe en yakin kareler; yakin iki aday varsa hece basinda birini sec
-            sira = sorted(range(1, len(oranlar)), key=lambda i: abs(oranlar[i] - hedef))
-            secim = sira[0]
-            if len(sira) > 1 and abs(oranlar[sira[1]] - hedef) < 0.22:
-                if onceki == 0:                                 # yeni hece
-                    hece_degisken = rnd.randint(0, 1)
-                secim = sira[hece_degisken]
-        onceki = secim
-        yield Durum(agiz=secim, goz=d.goz, aci=d.aci, dy=d.dy, kas=d.kas, dx=d.dx)
+    en_az = max(2, round(config.KARAKTER_AGIZ_MIN_MS * FPS / 1000))   # bir hal en az bu kadar kare
+    gecis = max(1, round(config.KARAKTER_AGIZ_GECIS_MS * FPS / 1000))  # gecis suresi (kare)
+
+    def hal_sec(hedef: float, degisken: int) -> int:
+        if hedef < 0.14:
+            return 0
+        sira = sorted(range(1, len(oranlar)), key=lambda i: abs(oranlar[i] - hedef))
+        if len(sira) > 1 and abs(oranlar[sira[1]] - hedef) < 0.22:
+            return sira[degisken % 2]                       # yakin iki hal: hecede donusumlu
+        return sira[0]
+
+    zarf, simdiki, onceki, tutma, gecen = 0.0, 0, 0, 99, 99
+    degisken = 0
+    for i, d in enumerate(fk.animasyon(halleri, siddet, sahne_baslari, cumle_baslari)):
+        s = siddet[i] if i < len(siddet) else 0.0
+        hedef_s = 0.0 if s < 0.08 else min(1.0, (s - 0.08) / 0.72)
+        zarf += (hedef_s - zarf) * (0.4 if hedef_s > zarf else 0.25)   # yavas acilip yavas kapanir
+        if simdiki == 0 and zarf >= 0.14:
+            degisken = rnd.randint(0, 1)                    # yeni hece
+        aday = hal_sec(zarf, degisken)
+        tutma += 1
+        gecen += 1
+        sessizlik = aday == 0 and zarf < 0.08
+        if aday != simdiki and (tutma >= en_az or (sessizlik and tutma >= 2)):
+            onceki, simdiki, tutma, gecen = simdiki, aday, 0, 0
+        karisim = 0.0
+        if gecen < gecis:
+            karisim = 1 - (gecen + 1) / (gecis + 1)         # onceki halin agirligi azalir
+        yield Durum(agiz=simdiki, goz=d.goz, aci=d.aci, dy=d.dy, kas=0, dx=d.dx,
+                    agiz2=onceki if karisim > 0 else -1, karisim=round(karisim, 2))
 
 
 def onizleme() -> Image.Image:
