@@ -447,10 +447,10 @@ def _uret(sahneler: list[Sahne], ilerleme, on_ek: str, altyazi: bool = True,
             str(video),
         ]
         tip = karakter_tipi(karakter)
-        if tip in ("sunucu", "maya", "foto"):
+        if tip in ("sunucu", "maya", "foto", "kareler"):
             bildir(0.8, "Karakter canlandırılıyor")
-            if tip == "foto":
-                _foto_kontrol()
+            if tip in ("foto", "kareler"):
+                _foto_kontrol(tip)
             _figurlu_video(ffmpeg, liste, tum_ses, sahne_baslari, cumle_baslari, cikis_secenekleri,
                            _figur_modulu(tip))
             komut = None
@@ -488,7 +488,7 @@ def _uret(sahneler: list[Sahne], ilerleme, on_ek: str, altyazi: bool = True,
 
 # ------------------------------------------------------------ karakter
 KARAKTERLER = {"sunucu": "Sunucu (kadın)", "maya": "Maya (maskot)", "foto": "Fotoğraf (yuvarlak)",
-               "ozel": "Kendi görselim"}
+               "kareler": "Video kareleri (yuvarlak)", "ozel": "Kendi görselim"}
 
 
 def karakter_tipi(karakter) -> str | None:
@@ -500,12 +500,15 @@ def karakter_tipi(karakter) -> str | None:
         tip = "sunucu"      # kendi gorsel seti yoksa varsayilan sunucu
     if tip == "foto" and not config.KARAKTER_FOTO:
         tip = "sunucu"      # fotograf tanimli degilse varsayilan sunucu
+    if tip == "kareler" and not _kareler_var():
+        tip = "foto" if config.KARAKTER_FOTO else "sunucu"
     return tip if tip in KARAKTERLER else "sunucu"
 
 
 def kullanilabilir_karakterler() -> dict[str, str]:
     return {k: v for k, v in KARAKTERLER.items()
-            if (k != "ozel" or _ozel_karakter()) and (k != "foto" or config.KARAKTER_FOTO)}
+            if (k != "ozel" or _ozel_karakter()) and (k != "foto" or config.KARAKTER_FOTO)
+            and (k != "kareler" or _kareler_var())}
 
 
 def _figur_modulu(tip: str):
@@ -515,17 +518,28 @@ def _figur_modulu(tip: str):
     if tip == "foto":
         from services import foto_karakter
         return foto_karakter
+    if tip == "kareler":
+        from services import kare_karakter
+        return kare_karakter
     from services import figur
     return figur
 
 
-def _foto_kontrol():
-    """Fotograf karakteri hazirlanabiliyor mu (yuz noktalari bulundu mu)? Degilse anlasilir hata."""
+def _foto_kontrol(tip: str = "foto"):
+    """Fotograf / kare karakteri hazirlanabiliyor mu (yuz bulundu mu)? Degilse anlasilir hata."""
     from services import foto_karakter
+    modul = _figur_modulu(tip)
     try:
-        foto_karakter.kare_ekran(foto_karakter.Durum(0, 0, 0, 0))
+        modul.kare_ekran(foto_karakter.Durum(0, 0, 0, 0))
     except foto_karakter.FotoHatasi as e:
-        raise VideoHatasi(f"Fotoğraf karakteri: {e}") from e
+        raise VideoHatasi(f"{KARAKTERLER.get(tip, tip)}: {e}") from e
+
+
+def _kareler_var() -> bool:
+    if not getattr(config, "KARAKTER_KARELER", None):
+        return False
+    from services import kare_karakter
+    return kare_karakter.tanimli_mi()
 
 
 def _ozel_karakter() -> bool:

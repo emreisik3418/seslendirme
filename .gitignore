@@ -10,3 +10,4 @@ karakter_foto/
 *.jpeg
 tts_test.*
 !tts_test.py
+karakter_kareler/

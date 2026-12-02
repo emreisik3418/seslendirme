@@ -313,6 +313,18 @@ if karakter_acik:
                      use_container_width=True)
         except foto_karakter.FotoHatasi as e:
             t2.error(f"Fotoğraf karakteri hazırlanamadı: {e}")
+    elif karakter_goster == "kareler":
+        from services import foto_karakter, kare_karakter
+        try:
+            onizleme = kare_karakter.onizleme()
+            b = kare_karakter.bilgi()
+            aciklama = "Ağız: " + " → ".join(ad for ad, _ in b["agiz"])
+            aciklama += f" · göz kırpma: {b['goz_kirpma'] or 'yok (taklit edilir)'}"
+            if b["atlanan"]:
+                aciklama += f" · hizalanamayan: {', '.join(b['atlanan'])}"
+            t2.image(onizleme, caption=aciklama, use_container_width=True)
+        except foto_karakter.FotoHatasi as e:
+            t2.error(f"Video kareleri karakteri hazırlanamadı: {e}")
 sekme_slayt, sekme_pdf = st.tabs(["🖼️ Slayt modu", "📄 PDF sayfa modu"])
 
 with sekme_slayt:

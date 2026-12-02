@@ -177,7 +177,14 @@ if KARAKTER_FOTO and not KARAKTER_FOTO.exists():
 KARAKTER_FOTO_NOKTALAR = (os.getenv("KARAKTER_FOTO_NOKTALAR") or "").strip().strip("'\"")
 # Cerceve icindeki zemin: renk (#EEF2F7) veya "orijinal" (fotografin kendi arka plani)
 KARAKTER_FOTO_ZEMIN = (os.getenv("KARAKTER_FOTO_ZEMIN") or "").strip().strip("'\"")
-# Varsayilan karakter: sunucu (kadin), maya (maskot), foto (KARAKTER_FOTO) veya ozel (KARAKTER_KLASORU)
+# Video karelerinden konusan karakter: klasorde agiz kapali / yarim / acik / genis ve goz kirpma kareleri
+# (ornek adlar: kapali.png, yarim.png, acik.png, genis.png, kirpma.png). Repoya konmaz.
+KARAKTER_KARELER = _yol("KARAKTER_KARELER")
+if KARAKTER_KARELER and not KARAKTER_KARELER.is_dir():
+    UYARILAR.append(f"KARAKTER_KARELER klasörü bulunamadı: {KARAKTER_KARELER}")
+    KARAKTER_KARELER = None
+# Varsayilan karakter: sunucu (kadin), maya (maskot), foto (KARAKTER_FOTO), kareler (KARAKTER_KARELER)
+# veya ozel (KARAKTER_KLASORU)
 VIDEO_KARAKTER_TIPI = (os.getenv("VIDEO_KARAKTER_TIPI")
                        or ("foto" if KARAKTER_FOTO else "ozel" if KARAKTER_KLASORU else "sunucu")).strip().lower()
 
