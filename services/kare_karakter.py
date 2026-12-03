@@ -205,6 +205,25 @@ def _set(imza: tuple, cap_px: int):
             secilen.append(k)
     secilen.sort(key=lambda k: k.aciklik)
 
+    # agiz rolleri: dosya adindan (kapali / yarim / acik / genis), yoksa acikliga gore sira
+    def rol(k: Kare, sira: int) -> str:
+        r, _ = _ad_rolu(k.ad)
+        if r is not None:
+            return {0.0: "kapali", 0.35: "yarim", 0.7: "acik", 1.0: "genis"}.get(r, "acik")
+        if sira == 0:
+            return "kapali"
+        if sira == 1:
+            return "yarim"
+        return "genis" if sira == len(secilen) - 1 and len(secilen) >= 4 else "acik"
+
+    roller_ad = [rol(k, i) for i, k in enumerate(secilen)]
+    # hafif aralik: gercek kapali ve yarim karelerin karisimi (zayif heceler, hizli hece gecisleri)
+    yarim_k = next((k for k, r in zip(secilen, roller_ad) if r == "yarim"), None)
+    if yarim_k is not None:
+        hafif = taban * 0.55 + yarim_k.rgb * 0.45
+        secilen.insert(1, Kare("hafif aralık (kapalı + yarım)", hafif, yarim_k.aciklik * 0.45, 1.0, 1.0))
+        roller_ad.insert(1, "hafif")
+
     # 2) birlestirme maskeleri (taban koordinatlarinda)
     m_agiz = _maske(H, W, (mx, my + gen * 0.32), gen * 0.95, gen * 0.92, 0.45)
     m_goz = np.maximum(_maske(H, W, n.sol_goz, ipd * 0.36, ipd * 0.27, 0.5),
@@ -250,6 +269,7 @@ def _set(imza: tuple, cap_px: int):
         "goz_kirpma": kapali_goz[0].ad if kapali_goz else "",
         "atlanan": [k.ad for k in kareler if k.skor <= 0.55],
         "aciklik": [k.aciklik for k in secilen],
+        "roller": roller_ad,
     }
     return haller, S, bilgi
 
@@ -318,11 +338,12 @@ def kare_ekran(d: Durum) -> Image.Image:
     return tuval
 
 
-def agiz_plani(siddet: list[float], n_hal: int, hece_ms: float | None = None, acik_ms: float | None = None,
+def agiz_plani(siddet: list[float], roller, hece_ms: float | None = None, acik_ms: float | None = None,
                esik: float | None = None, tohum: int = 11) -> list[int]:
-    """Hece ritmine gore her kare icin agiz hali (0 kapali, 1 yarim, 2.. acik / genis).
+    """Hece ritmine gore her kare icin agiz hali (roller listesindeki sira: kapali, hafif, yarim, acik, genis).
     - Ses zarfindaki tepeler hece sayilir (en az hece_ms arayla); her tepede agiz acilir, aralarda kapanir.
-    - Tepe, cevresindeki konusmanin en yuksek seviyesine gore esik'i asiyorsa (vurgu) acik / genis hal.
+    - Hece gucune gore aciklik: zayif -> hafif aralik, normal -> yarim, vurgulu -> acik (ara sira genis).
+    - Hizli ardisik heceler arasinda agiz tam kapanmaz (hafif aralik); uzun aralarda kapanir.
     - Konusma suruyor ama tepe yoksa (uzun sesli, alcak ses) agiz yarim acik kalir: ses varken agiz durmaz."""
     import random
 
@@ -355,35 +376,56 @@ def agiz_plani(siddet: list[float], n_hal: int, hece_ms: float | None = None, ac
                 continue
             tepeler.append(i)
 
-    plan = [0] * n
+    if isinstance(roller, int):                                   # eski cagri: sadece hal sayisi
+        roller = ["kapali", "yarim"] + ["acik"] * max(0, roller - 2)
+    yer = {}
+    for i, r in enumerate(roller):
+        yer.setdefault(r, []).append(i)
+    kapali = 0
+    yarim = (yer.get("yarim") or yer.get("hafif") or [0])[0]
+    hafif = (yer.get("hafif") or [yarim])[0]
+    acik = yer.get("acik") or yer.get("genis") or [yarim]
+    genis = yer.get("genis") or acik
+
+    plan = [kapali] * n
     acik_kare = max(1, round(acik_ms * FPS / 1000))
-    acik_haller = list(range(2, n_hal))
     rnd = random.Random(tohum)
+    hece_hal = []
     for k, t in enumerate(tepeler):
         # vurgu: cevresindeki (~1.2 sn) en guclu hece ve esigi asiyor
         komsu = [u for u in tepeler if abs(u - t) <= round(0.6 * FPS)]
-        vurgu = (goreli[t] >= esik and zarf[t] >= 0.55 and acik_haller
-                 and zarf[t] >= max(zarf[u] for u in komsu))
-        hal = acik_haller[rnd.randrange(len(acik_haller))] if vurgu else (1 if n_hal > 1 else 0)
+        vurgu = goreli[t] >= esik and zarf[t] >= 0.55 and zarf[t] >= max(zarf[u] for u in komsu)
+        if vurgu:
+            hal = rnd.choice(genis) if rnd.random() < 0.3 else rnd.choice(acik)
+        elif goreli[t] >= 0.55 and zarf[t] >= 0.25:
+            hal = yarim
+        else:
+            hal = hafif
+        hece_hal.append(hal)
         son = t + acik_kare - 1
         if k + 1 < len(tepeler):
-            son = min(son, tepeler[k + 1] - 3)        # sonraki heceden once en az 1 kare kapan
+            son = min(son, tepeler[k + 1] - 3)        # sonraki heceden once en az 1 kare ara
         for j in range(max(0, t - 1), min(n, max(son, t) + 1)):
-            plan[j] = max(plan[j], hal)
-    # konusma suruyor ama tepe bulunamadi (uzun sesli, alcak ses): agiz sabit durmasin,
-    # hece hizinda yarim acilip kapansin
-    if n_hal > 1:
-        bekleme = round(0.2 * FPS)
-        son_hareket, faz = -99, 0
-        for i in range(n):
-            if plan[i] > 0 or not konusma[i]:
-                if plan[i] > 0:
-                    son_hareket = i
-                faz = 0
-                continue
-            if i - son_hareket > bekleme:
-                plan[i] = 1 if faz % (acik_kare + 2) < acik_kare else 0
-                faz += 1
+            plan[j] = hal
+    # heceler arasi: yakin hecelerde agiz hafif aralikta kalir (iki taraf da hafif degilse), uzak hecelerde kapanir
+    for k in range(len(tepeler) - 1):
+        bas_, son_ = tepeler[k], tepeler[k + 1]
+        if son_ - bas_ <= round(0.3 * FPS) and hafif != yarim and hafif not in (hece_hal[k], hece_hal[k + 1]):
+            for j in range(bas_ + 1, son_ - 1):
+                if plan[j] == kapali and konusma[j]:
+                    plan[j] = hafif
+    # konusma suruyor ama tepe bulunamadi (uzun sesli, alcak ses): agiz sabit durmasin
+    bekleme = round(0.2 * FPS)
+    son_hareket, faz = -99, 0
+    for i in range(n):
+        if plan[i] != kapali or not konusma[i]:
+            if plan[i] != kapali:
+                son_hareket = i
+            faz = 0
+            continue
+        if i - son_hareket > bekleme:
+            plan[i] = yarim if faz % (acik_kare + 2) < acik_kare else hafif
+            faz += 1
     return plan
 
 
@@ -393,7 +435,7 @@ def animasyon(halleri: list[str], siddet: list[float], sahne_baslari: list[float
     """Bas ve goz hareketleri fotograf karakteriyle ayni (kaslar oynamaz). Agiz hece ritmiyle acilip kapanir
     (agiz_plani); haller arasinda kisa yumusak gecis yapilir."""
     _, _, b = _hazirla(cap())
-    plan = agiz_plani(siddet, len(b["aciklik"]), hece_ms, acik_ms, esik)
+    plan = agiz_plani(siddet, b.get("roller") or len(b["aciklik"]), hece_ms, acik_ms, esik)
     gecis_ms = config.KARAKTER_AGIZ_GECIS_MS if gecis_ms is None else gecis_ms
     gecis = max(1, round(gecis_ms * FPS / 1000))
     simdiki, onceki, gecen = 0, 0, 99
