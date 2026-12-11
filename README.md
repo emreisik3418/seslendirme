@@ -192,7 +192,11 @@ Oluşan video, Qlik Sense (şirket içi) content library'sine QRS API ile yükle
    geçen PDF (tarih öneki yok sayılır) videoya çevrilmez, olduğu gibi Qlik'e yüklenir; diğer PDF videoya çevrilir.
    Bu durumda videonun kendi PDF'i gönderilmez, content'te `QLIK_DOSYA_ADI.mp4 / .mp3` ve doğrudan yüklenen
    PDF `QLIK_DOSYA_ADI.pdf` adıyla durur (farklı ad için `QLIK_PDF_DOSYA_ADI`). PDF yüklenemezse `islenen/`
-   klasöründe yanına `.qlik_bekliyor` işareti bırakılır ve video gibi 5 dakikada bir yeniden denenir. Yükleme başarısız olursa video hedef klasörde kalır, yanına
+   klasöründe yanına `.qlik_bekliyor` işareti bırakılır ve video gibi 5 dakikada bir yeniden denenir.
+7. **Her rapor kendi adıyla (örn. günlük raporlar):** `QLIK_DOSYA_ADI` boş bırakılırsa her dosya kendi adıyla
+   gider: `APKO_Yonetici_Ozeti_Pazartesi.pdf` (+ aynı adlı `.docx`) → Qlik'te `APKO_Yonetici_Ozeti_Pazartesi.mp4`
+   ve `.mp3`; ertesi hafta aynı günün dosyası bunların üzerine yazılır. Doğrudan yüklenen PDF'in adındaki
+   `IZLE_QLIK_PDF` kelimesi atılır (`... Pazartesi Orijinal.pdf` → `APKO_Yonetici_Ozeti_Pazartesi.pdf`). Yükleme başarısız olursa video hedef klasörde kalır, yanına
    `.qlik_bekliyor` dosyası yazılır ve izleyici 5 dakikada bir (en fazla 12 kez) yeniden dener.
 
 ## Sorun giderme

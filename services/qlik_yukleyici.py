@@ -323,7 +323,15 @@ def dogrudan_pdf_adi(kaynak: str | Path) -> str:
     QLIK_PDF_DOSYA_ADI > QLIK_DOSYA_ADI (video ile ayni ad: APKO_Yonetici_Ozeti.pdf) > PDF'in tarihsiz adi."""
     if config.QLIK_PDF_DOSYA_ADI:
         return temiz_ad(config.QLIK_PDF_DOSYA_ADI, ".pdf") or "docvoice.pdf"
-    return Path(yukleme_adi(kaynak)).with_suffix(".pdf").name
+    if config.QLIK_DOSYA_ADI:
+        return Path(yukleme_adi(kaynak)).with_suffix(".pdf").name
+    # ad kaynaktan: IZLE_QLIK_PDF anahtar kelimesi (or. 'Orijinal') adin icinden atilir, boylece PDF
+    # video ve sesle ayni adi alir: 'APKO_Ozeti_Pazartesi Orijinal.pdf' -> 'APKO_Ozeti_Pazartesi.pdf'
+    kok = Path(yukleme_adi(kaynak)).stem
+    for kalip in getattr(config, "IZLE_QLIK_PDF", []) or []:
+        if not any(c in kalip for c in "*?["):
+            kok = re.sub(r"[\s_\-.]*" + re.escape(kalip) + r"[\s_\-.]*", "_", kok, flags=re.IGNORECASE)
+    return temiz_ad(kok, ".pdf") or "docvoice.pdf"
 
 
 def pdf_yukle(pdf: Path, kaynak_adi: str | None = None) -> YuklemeSonucu:
