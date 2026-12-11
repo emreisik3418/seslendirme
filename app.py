@@ -54,6 +54,29 @@ st.session_state.setdefault("pdf_adi", "")
 st.session_state.setdefault("pdf_sayfa", 0)
 
 # --- Yan panel: ayar durumu ---
+def qlik_dosyalari(liste):
+    """Content library dosyalari: tur, ad (tiklaninca acilir) ve guncellenme zamani; ada gore suzulebilir."""
+    if liste is None:
+        return
+    with st.expander(f"Content: {config.QLIK_KUTUPHANE} · {len(liste)} dosya", expanded=True):
+        if not liste:
+            st.caption("Kütüphanede dosya yok.")
+            return
+        ara = st.text_input("Ada göre süz", key="qlik_liste_ara", placeholder="ör. Pazartesi, mp4")
+        simge = {".mp4": "🎬", ".mp3": "🔊", ".wav": "🔊", ".m4a": "🔊", ".pdf": "📄", ".srt": "💬"}
+        gosterilen = [d for d in liste if not ara or ara.lower() in d["ad"].lower()]
+        for d in gosterilen:
+            uz = Path(d["ad"]).suffix.lower()
+            zaman = d["tarih"].strftime("%d.%m.%Y %H:%M") if d["tarih"] else ""
+            st.markdown(f"{simge.get(uz, '📁')} [{d['ad']}]({d['adres']})  \n<small>{zaman}</small>",
+                        unsafe_allow_html=True)
+        if ara and not gosterilen:
+            st.caption("Eşleşen dosya yok.")
+        if st.button("Listeyi gizle", key="qlik_liste_gizle"):
+            st.session_state.qlik_liste = None
+            st.rerun()
+
+
 with st.sidebar:
     st.header("Bağlantı")
     if config.LLM_URL:
@@ -91,6 +114,13 @@ with st.sidebar:
                 st.info(qlik_yukleyici.baglanti_testi())
             except qlik_yukleyici.QlikHatasi as e:
                 st.error(str(e))
+        if st.button("📂 Qlik content dosyalarını göster"):
+            try:
+                st.session_state.qlik_liste = qlik_yukleyici.icerik_listesi()
+            except qlik_yukleyici.QlikHatasi as e:
+                st.session_state.qlik_liste = None
+                st.error(str(e))
+        qlik_dosyalari(st.session_state.get("qlik_liste"))
     else:
         st.caption("Qlik: tanımlı değil (QLIK_URL)")
     for uyari in config.UYARILAR:

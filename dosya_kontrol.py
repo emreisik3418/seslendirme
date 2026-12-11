@@ -35,7 +35,7 @@ GEREKLI_MODULLER = {
     "services.figur": ["animasyon", "kare", "kare_ekran", "boyut", "sag_alan", "konum"],
     "services.video_builder": ["VideoHatasi", "pdf_videosu_olustur", "video_olustur", "SAG_BOSLUK",
                                "kullanilabilir_karakterler", "karakter_tipi"],
-    "services.qlik_yukleyici": ["tanimli_mi", "baglanti_testi", "video_yukle", "QlikHatasi", "yukleme_adi", "temiz_ad", "tarihsiz_ad", "dosyalari_yukle", "ses_cikar", "pdf_yukle", "dogrudan_pdf_adi"],
+    "services.qlik_yukleyici": ["tanimli_mi", "baglanti_testi", "video_yukle", "QlikHatasi", "yukleme_adi", "temiz_ad", "tarihsiz_ad", "dosyalari_yukle", "ses_cikar", "pdf_yukle", "dogrudan_pdf_adi", "icerik_listesi"],
     "services.maya": ["animasyon", "kare_ekran", "boyut", "sag_alan", "konum"],
     "services.foto_karakter": ["animasyon", "kare_ekran", "boyut", "sag_alan", "konum", "onizleme", "FotoHatasi",
                                "_kas_kaldir", "_cerceve"],

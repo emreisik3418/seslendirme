@@ -167,6 +167,47 @@ def _yanittaki_yol(y: httpx.Response) -> str:
     return ""
 
 
+def icerik_listesi() -> list[dict]:
+    """Content library'deki dosyalar (en yeni once): ad, yol, izleme adresi, degistirilme zamani."""
+    from datetime import datetime
+    from urllib.parse import unquote
+
+    xrf = _xrfkey()
+    try:
+        with _istemci() as c:
+            y = c.get("/qrs/contentlibrary/full",
+                      params={"xrfkey": xrf, "filter": f"name eq '{config.QLIK_KUTUPHANE}'"},
+                      headers=_headerlar(xrf))
+    except httpx.ConnectError as e:
+        raise QlikHatasi(f"Qlik sunucusuna bağlanılamadı (ağ / port / SSL): {e}") from e
+    except httpx.TimeoutException as e:
+        raise QlikHatasi("Qlik sunucusu zaman aşımına uğradı.") from e
+    if y.status_code != 200:
+        raise QlikHatasi(_hata_mesaji(y))
+    kutuphaneler = y.json() or []
+    if not kutuphaneler:
+        raise QlikHatasi(f"'{config.QLIK_KUTUPHANE}' adlı content library bulunamadı (veya görme izni yok).")
+    kok = config.QLIK_ICERIK_URL or config.QLIK_URL
+    dosyalar = []
+    for ref in kutuphaneler[0].get("references") or []:
+        yol = ref.get("logicalPath") or ""
+        if not yol:
+            continue
+        ham = ref.get("modifiedDate") or ""
+        try:
+            tarih = datetime.fromisoformat(ham.replace("Z", "+00:00")).astimezone()
+        except ValueError:
+            tarih = None
+        dosyalar.append({
+            "ad": unquote(yol.rsplit("/", 1)[-1]),
+            "yol": yol,
+            "adres": kok + quote(unquote(yol), safe="/"),
+            "tarih": tarih,
+        })
+    dosyalar.sort(key=lambda d: d["tarih"].timestamp() if d["tarih"] else 0, reverse=True)
+    return dosyalar
+
+
 def yukle(dosya: Path, ad: str | None = None, deneme: int = 3) -> YuklemeSonucu:
     """Dosyayi content library'ye yukler (gecici hatalarda tekrar dener)."""
     dosya = Path(dosya)
