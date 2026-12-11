@@ -386,10 +386,16 @@ def bir_tur(klasor: Path, takip: KopyalamaTakibi) -> int:
             continue
         if dogrudan_qlik_mi(pdf):
             # videoya cevrilmez: oldugu gibi Qlik'e yuklenir (QLIK_PDF_DOSYA_ADI / QLIK_DOSYA_ADI adiyla)
-            log.info(f"Yeni PDF (doğrudan Qlik'e): {pdf.name} -> {qlik_yukleyici.dogrudan_pdf_adi(pdf.name)}")
+            if "pdf" in config.QLIK_YUKLENECEKLER:
+                log.info(f"Yeni PDF (doğrudan Qlik'e): {pdf.name} -> {qlik_yukleyici.dogrudan_pdf_adi(pdf.name)}")
+            else:
+                log.info(f"Yeni PDF (videoya çevrilmez): {pdf.name}")
             try:
                 islenen_pdf = _tasi(pdf, klasor / ISLENEN)
-                pdf_qlik_yukle(islenen_pdf)
+                if "pdf" in config.QLIK_YUKLENECEKLER:
+                    pdf_qlik_yukle(islenen_pdf)
+                else:
+                    log.info("  PDF yüklemesi kapalı (QLIK_YUKLENECEKLER'de pdf yok): Qlik'e gönderilmedi")
                 islenen += 1
             except Exception as e:
                 log.error(f"  HATA: {e}")
@@ -464,8 +470,9 @@ def main():
         turler = _video_turleri() or config.QLIK_YUKLENECEKLER
         log.info(f"  Videoyla giden : {', '.join(turler)}")
     if config.IZLE_QLIK_PDF:
-        log.info(f"  Doğrudan Qlik'e: adında {' / '.join(config.IZLE_QLIK_PDF)} geçen PDF'ler "
-                 f"-> {qlik_yukleyici.dogrudan_pdf_adi('ornek.pdf')}")
+        hedef = (qlik_yukleyici.dogrudan_pdf_adi("ornek.pdf") if "pdf" in config.QLIK_YUKLENECEKLER
+                 else "gönderilmez (PDF yüklemesi kapalı)")
+        log.info(f"  Doğrudan Qlik'e: adında {' / '.join(config.IZLE_QLIK_PDF)} geçen PDF'ler -> {hedef}")
     _yarim_kalanlari_geri_al(klasor)
 
     takip = KopyalamaTakibi()
